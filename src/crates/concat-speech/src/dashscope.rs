@@ -131,7 +131,7 @@ pub fn models(base: &str, key: &str) -> Result<Vec<String>, String> {
                 _ => format!("{status} {}", code_of(&body)),
             });
         }
-        Err(ureq::Transport(transport)) => {
+        Err(ureq::Error::Transport(transport)) => {
             return Err(format!("the service was unreachable: {transport}"))
         }
     };
