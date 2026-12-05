@@ -727,6 +727,7 @@
   "settings.voicesCloud": "云端合成",
   "settings.voicesCloudHint": "用在「模型服务」里打开的模型，把文字念成语音。",
   "settings.voicesLocal": "本地音色",
+  "settings.ttsVoice": "音色",
   "settings.automatic": "自动",
   "settings.automation": "自动化",
   "settings.checkForUpdates": "检查更新",

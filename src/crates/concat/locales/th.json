@@ -727,6 +727,7 @@
   "settings.voicesCloud": "Cloud speech",
   "settings.voicesCloudHint": "Speaks a line with the models switched on in Model Service.",
   "settings.voicesLocal": "Local voices",
+  "settings.ttsVoice": "Voice",
   "settings.automatic": "อัตโนมัติ",
   "settings.automation": "ระบบอัตโนมัติ",
   "settings.checkForUpdates": "ตรวจหาอัปเดต",

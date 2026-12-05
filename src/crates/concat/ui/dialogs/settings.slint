@@ -175,6 +175,9 @@ export struct SettingsData {
     /// What the cloud speaks with, and which of them is chosen.
     tts-models: [string],
     tts-model-choice: int,
+    /// The voices that model reads in, and the one chosen.
+    tts-voices: [string],
+    tts-voice-choice: int,
     /// The model service: which platform is open, whether its key is held,
     /// its address, and the speech models it offers with which are on.
     provider: int,
@@ -777,6 +780,8 @@ export component SettingsDialog inherits Sheet {
     callback asr-model(index: int);
     /// The voice row: an index into `data.tts-models`.
     callback tts-model(index: int);
+    /// The voice inside that model: an index into `data.tts-voices`.
+    callback tts-voice(index: int);
     /// The model service's page: a platform picked, its rows saved, its key
     /// tested, its models fetched, and one model switched on or off.
     callback provider-chosen(index: int);
@@ -1583,6 +1588,17 @@ export component SettingsDialog inherits Sheet {
                     choices: root.data.tts-models;
                     choice: root.data.tts-model-choice;
                     chose(index) => { root.tts-model(index); }
+                }
+
+                // Which voice that model reads in. Every one of these was
+                // asked to speak before it was listed: a name the service
+                // refuses is a row that fails when it is used.
+                DialogSection {
+                    ruled: false;
+                    title: I18n.t("settings.ttsVoice");
+                    choices: root.data.tts-voices;
+                    choice: root.data.tts-voice-choice;
+                    chose(index) => { root.tts-voice(index); }
                 }
 
                 // The voices that ship in the build, folded away.

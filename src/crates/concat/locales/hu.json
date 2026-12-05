@@ -727,6 +727,7 @@
   "settings.voicesCloud": "Cloud speech",
   "settings.voicesCloudHint": "Speaks a line with the models switched on in Model Service.",
   "settings.voicesLocal": "Local voices",
+  "settings.ttsVoice": "Voice",
   "settings.automatic": "Automatikus",
   "settings.automation": "Automatizálás",
   "settings.checkForUpdates": "Frissítések keresése",

@@ -2459,6 +2459,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_settings_tts_model(on_window!(|state, index: i32| {
         state.handle(Msg::Settings(SettingsMsg::TtsModel(index)));
     }));
+    app.on_settings_tts_voice(on_window!(|state, index: i32| {
+        state.handle(Msg::Settings(SettingsMsg::TtsVoice(index)));
+    }));
     // The model service's page: which platform is open, one model's switch, and
     // the two buttons that will ask the service - which ask nothing yet.
     app.on_settings_provider_chosen(on_window!(|state, index: i32| {

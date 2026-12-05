@@ -727,6 +727,7 @@
   "settings.voicesCloud": "Cloud speech",
   "settings.voicesCloudHint": "Speaks a line with the models switched on in Model Service.",
   "settings.voicesLocal": "Local voices",
+  "settings.ttsVoice": "Voice",
   "settings.automatic": "Tự động",
   "settings.automation": "Tự động hóa",
   "settings.checkForUpdates": "Kiểm tra cập nhật",

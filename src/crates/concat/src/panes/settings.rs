@@ -84,6 +84,8 @@ pub enum SettingsMsg {
     /// The Voice page's cloud model: an index into the models [`enabled_models`]
     /// lists for it.
     TtsModel(i32),
+    /// The voice that model reads in: an index into [`CLOUD_VOICES`].
+    TtsVoice(i32),
     /// The model service's page: which platform, the rows saved, and one model
     /// switched on or off.
     Provider(i32),
@@ -470,6 +472,14 @@ impl SettingsPane {
                 };
                 log::info!("settings: cloud voice {id}");
                 studio.prefs.tts_model = Some((*id).to_owned());
+                studio.prefs.save(&studio.host.dirs);
+            }
+            SettingsMsg::TtsVoice(index) => {
+                let Some(name) = CLOUD_VOICES.get(index.max(0) as usize) else {
+                    return;
+                };
+                log::info!("settings: cloud voice {name}");
+                studio.prefs.tts_voice = Some(index.max(0));
                 studio.prefs.save(&studio.host.dirs);
             }
             SettingsMsg::Provider(index) => {
@@ -1481,6 +1491,17 @@ impl SettingsPane {
                 .iter()
                 .position(|(id, _, _)| studio.prefs.tts_model.as_deref() == Some(*id))
                 .unwrap_or(0) as i32,
+            tts_voices: ModelRc::from(Rc::new(VecModel::from(
+                CLOUD_VOICES
+                    .iter()
+                    .map(|name| SharedString::from(*name))
+                    .collect::<Vec<_>>(),
+            ))),
+            tts_voice_choice: studio
+                .prefs
+                .tts_voice
+                .unwrap_or(0)
+                .clamp(0, CLOUD_VOICES.len() as i32 - 1),
             language: self.language as i32,
             log_level: LOG_LEVELS
                 .iter()
@@ -1609,16 +1630,22 @@ pub const SPEECH_MODELS: &[(Speech, &str, &str, &str)] = &[
     ),
     (
         Speech::Speaks,
-        "qwen-tts",
+        "qwen3-tts-flash",
         "settings.modelQwenTts",
         "settings.modelQwenTtsNote",
     ),
-    (
-        Speech::Speaks,
-        "cosyvoice-v2",
-        "settings.modelCosy",
-        "settings.modelCosyNote",
-    ),
+];
+
+/// The voices `qwen3-tts-flash` reads in, as the service names them. Every one
+/// was asked to speak before it was written here: a name the service refuses
+/// would be a row that fails when it is used, which is worse than a shorter
+/// list.
+///
+/// Cloning is not here on purpose: its synthesis is not on this API (the three
+/// HTTP paths answer `url error`), and a feature that needs a WebSocket to say
+/// a sentence is not worth the connection for what a stock voice already does.
+pub const CLOUD_VOICES: &[&str] = &[
+    "Cherry", "Serena", "Ethan", "Chelsie", "Dylan", "Jada", "Sunny", "Nofish", "Neil",
 ];
 
 /// Whether the settings let this program use `id`. Until one is switched off,
