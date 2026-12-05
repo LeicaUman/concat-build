@@ -957,6 +957,10 @@ pub struct Transcriber {
     /// Held for the whole transcription, which is what lets
     /// [`Transcriber::delete_model`] refuse to delete a model mid-use.
     model: Mutex<Option<LoadedModel>>,
+    /// What the cloud reads with, when the settings name a cloud model. Set
+    /// by whoever holds the preferences, because the key is theirs to keep
+    /// and this crate never writes it anywhere.
+    cloud: Mutex<Option<crate::dashscope::Settings>>,
 }
 
 impl Default for Transcriber {
@@ -972,6 +976,15 @@ impl Transcriber {
             gate: Arc::new(SingleFlight::new()),
             downloads: Arc::new(SingleFlight::new()),
             model: Mutex::new(None),
+            cloud: Mutex::new(None),
+        }
+    }
+
+    /// Sets what the cloud reads with, or forgets it with `None`. Called when
+    /// the settings change, and once at launch.
+    pub fn set_cloud(&self, settings: Option<crate::dashscope::Settings>) {
+        if let Ok(mut held) = self.cloud.lock() {
+            *held = settings;
         }
     }
 
@@ -1096,6 +1109,62 @@ impl Transcriber {
     /// Timestamps come back relative to the window: 0 is `source_start`. The
     /// caller owns the clip, so the map onto the timeline (divide by speed,
     /// add the clip's start) happens there, next to the numbers it needs.
+    /// `request` read by the cloud; see [`crate::dashscope`].
+    ///
+    /// The window is decoded exactly as whisper's is - the same 16 kHz mono
+    /// floats - so what the cloud hears is what the clip sounds like, and
+    /// what comes back is laid out as captions by the same rules.
+    fn in_the_cloud(
+        &self,
+        request: &TranscribeRequest,
+        cancel: &Arc<AtomicBool>,
+        progress: &mut dyn FnMut(JobStage),
+    ) -> Result<Vec<Segment>, Halt> {
+        // NaN is refused along with zero and negative windows.
+        if request.window.is_nan() || request.window <= 0.0 {
+            return Err("nothing to transcribe: the clip covers no time".into());
+        }
+        // Read first: a key that is missing is worth knowing about, but not
+        // before the clip is known to have any sound to send.
+        let settings = self
+            .cloud
+            .lock()
+            .ok()
+            .and_then(|held| held.clone())
+            .ok_or_else(|| {
+                "no speech service is set up - add a key in Settings > Transcriber".to_owned()
+            })?;
+        progress(JobStage::Reading);
+        let samples = read_16k(
+            &request.path,
+            request.source_start,
+            Some(request.window),
+            request.audio_stream,
+        )?;
+        if samples.is_empty() {
+            return Err("nothing to transcribe: the clip has no audio".into());
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Halt::Cancelled);
+        }
+        let total = samples.len() as f64 / f64::from(crate::dashscope::RATE);
+        let engine = crate::dashscope::Engine::new(settings);
+        progress(JobStage::Working {
+            done: 0.0,
+            next: 1.0,
+        });
+        let words = engine.recognise(&samples, cancel, &mut |seconds| {
+            let done = if total > 0.0 {
+                (seconds / total).clamp(0.0, 1.0) as f32
+            } else {
+                1.0
+            };
+            progress(JobStage::Working { done, next: 1.0 });
+        })?;
+        // Laid out as every recogniser's words are.
+        Ok(captions(&words, Layout::default()))
+    }
+
     pub fn transcribe(
         &self,
         dirs: &AppDirs,
@@ -1114,6 +1183,13 @@ impl Transcriber {
     ) -> Result<Vec<Segment>, Halt> {
         let job = self.gate.begin("transcription")?;
         let cancel = job.cancel_handle();
+
+        // The cloud reads without ggml, without Silero and without a model on
+        // this disk: the same window as floats, encoded and sent. Its words
+        // become captions by the same rules whisper's do, below.
+        if crate::dashscope::reads(&request.model_id) {
+            return self.in_the_cloud(request, &cancel, &mut progress);
+        }
 
         // The fast model chosen hears its own languages and hands the rest
         // to whisper; see `fast_hears`.
