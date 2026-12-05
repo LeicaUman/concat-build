@@ -380,10 +380,7 @@ impl SettingsPane {
                 Self::apply_download_source(studio);
                 // The cloud's key, when the settings name a cloud model: the
                 // transcriber reads with it until the page changes it.
-                studio
-                    .host
-                    .transcriber
-                    .set_cloud(cloud_settings(&studio.prefs));
+                sync_cloud(studio);
                 self.apply_server(studio);
                 self.refresh(studio);
             }
@@ -460,10 +457,7 @@ impl SettingsPane {
                 log::info!("settings: cloud model {id}");
                 studio.prefs.asr_model = Some(format!("{}{id}", concat_speech::dashscope::SCHEME));
                 studio.prefs.save(&studio.host.dirs);
-                studio
-                    .host
-                    .transcriber
-                    .set_cloud(cloud_settings(&studio.prefs));
+                sync_cloud(studio);
             }
             SettingsMsg::TtsModel(index) => {
                 let on = enabled_models(&studio.prefs, Speech::Speaks);
@@ -471,8 +465,10 @@ impl SettingsPane {
                     return;
                 };
                 log::info!("settings: cloud voice {id}");
-                studio.prefs.tts_model = Some((*id).to_owned());
+                studio.prefs.tts_model =
+                    Some(format!("{}{id}", concat_speech::dashscope::SCHEME));
                 studio.prefs.save(&studio.host.dirs);
+                sync_cloud(studio);
             }
             SettingsMsg::TtsVoice(index) => {
                 let Some(name) = CLOUD_VOICES.get(index.max(0) as usize) else {
@@ -564,10 +560,7 @@ impl SettingsPane {
                 };
                 studio.prefs.asr_key = stored;
                 studio.prefs.save(&studio.host.dirs);
-                studio
-                    .host
-                    .transcriber
-                    .set_cloud(cloud_settings(&studio.prefs));
+                sync_cloud(studio);
             }
             SettingsMsg::ShowLog => {
                 // The file this run is writing, when there is one, so the
@@ -1516,7 +1509,14 @@ impl SettingsPane {
             ))),
             tts_model_choice: enabled_models(&studio.prefs, Speech::Speaks)
                 .iter()
-                .position(|(id, _, _)| studio.prefs.tts_model.as_deref() == Some(*id))
+                .position(|(id, _, _)| {
+                    studio
+                        .prefs
+                        .tts_model
+                        .as_deref()
+                        .map(concat_speech::dashscope::model_of)
+                        == Some(*id)
+                })
                 .unwrap_or(0) as i32,
             tts_voices: ModelRc::from(Rc::new(VecModel::from(
                 CLOUD_VOICES
@@ -1719,6 +1719,38 @@ fn listed(prefs: &prefs::Preferences) -> Vec<(String, String, String)> {
             .map(|(_, id, name, note)| ((*id).to_owned(), t(name), t(note)))
             .collect(),
     }
+}
+
+fn voice_cloud_settings(prefs: &prefs::Preferences) -> Option<concat_speech::dashscope::Settings> {
+    let model = prefs.tts_model.as_deref()?;
+    if !concat_speech::dashscope::speaks(model) {
+        return None;
+    }
+    let key = concat_host::secret::unprotect(prefs.asr_key.as_deref()?).ok()?;
+    if key.trim().is_empty() {
+        return None;
+    }
+    let base = prefs
+        .asr_base
+        .as_deref()
+        .map(str::trim)
+        .filter(|base| !base.is_empty())
+        .unwrap_or(concat_speech::dashscope::DEFAULT_BASE)
+        .to_owned();
+    Some(concat_speech::dashscope::Settings {
+        base,
+        key,
+        model: concat_speech::dashscope::model_of(model).to_owned(),
+    })
+}
+
+/// Hands both speech engines what the settings say, so a change on the model
+/// page reaches a run without a restart.
+fn sync_cloud(studio: &mut Studio) {
+    let reads = cloud_settings(&studio.prefs);
+    let speaks = voice_cloud_settings(&studio.prefs);
+    studio.host.transcriber.set_cloud(reads);
+    studio.host.speech.set_cloud(speaks);
 }
 
 /// What the transcriber reads in the cloud with, from the settings: the key

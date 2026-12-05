@@ -174,6 +174,138 @@ fn is_speech(id: &str) -> bool {
         .any(|word| id.contains(word))
 }
 
+/// Whether `id` names a voice the cloud speaks in.
+pub fn speaks(id: &str) -> bool {
+    id.starts_with(SCHEME)
+}
+
+/// `text` read in `voice` by `model`, as the WAV the service made.
+///
+/// The service answers with a link to the file rather than the file itself,
+/// so this is two requests: one to ask, one to fetch what it pointed at. The
+/// link is good for hours but is not kept anywhere - what the caller writes
+/// down is the audio.
+pub fn speak(
+    base: &str,
+    key: &str,
+    model: &str,
+    voice: &str,
+    text: &str,
+) -> Result<Vec<u8>, String> {
+    let url = format!(
+        "{}/api/v1/services/aigc/multimodal-generation/generation",
+        base.trim_end_matches('/')
+    );
+    let body = serde_json::json!({
+        "model": model,
+        "input": { "text": text, "voice": voice },
+    })
+    .to_string();
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout(Duration::from_secs(180))
+        .build();
+    let answer = agent
+        .post(&url)
+        .set("Authorization", &format!("Bearer {key}"))
+        .set("Content-Type", "application/json")
+        .send_string(&body);
+    let text_answer = match answer {
+        Ok(response) => response.into_string().unwrap_or_default(),
+        Err(ureq::Error::Status(status, response)) => {
+            let body = response.into_string().unwrap_or_default();
+            return Err(match status {
+                401 | 403 => "the key was refused - check it in Model Service".to_owned(),
+                _ => format!("{status} {}", code_of(&body)),
+            });
+        }
+        Err(ureq::Error::Transport(transport)) => {
+            return Err(format!("the speech service was unreachable: {transport}"))
+        }
+    };
+    let spoken: Spoken = serde_json::from_str(&text_answer)
+        .map_err(|error| format!("unreadable answer: {error}"))?;
+    let link = spoken
+        .output
+        .and_then(|output| output.audio)
+        .map(|audio| audio.url)
+        .filter(|url| !url.is_empty())
+        .ok_or_else(|| "the answer carried no audio".to_owned())?;
+    let fetched = agent.get(&link).call();
+    let mut bytes: Vec<u8> = Vec::new();
+    match fetched {
+        Ok(mut response) => {
+            use std::io::Read as _;
+            response
+                .into_reader()
+                .read_to_end(&mut bytes)
+                .map_err(|error| format!("could not read the audio: {error}"))?;
+        }
+        Err(error) => return Err(format!("could not fetch the audio: {error}")),
+    }
+    if bytes.len() < 44 {
+        return Err("the service returned no audio".to_owned());
+    }
+    Ok(bytes)
+}
+
+/// What `/generation` says when asked to speak.
+#[derive(Deserialize)]
+struct Spoken {
+    #[serde(default)]
+    output: Option<SpokenOutput>,
+}
+
+/// The part of that answer this build reads.
+#[derive(Deserialize)]
+struct SpokenOutput {
+    #[serde(default)]
+    audio: Option<SpokenAudio>,
+}
+
+/// Where the audio is.
+#[derive(Deserialize)]
+struct SpokenAudio {
+    #[serde(default)]
+    url: String,
+}
+
+/// How many seconds of sound a WAV holds, from its own header: the data chunk
+/// over the byte rate, which is what the caller reports beside the file.
+pub fn wav_seconds(bytes: &[u8]) -> f64 {
+    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" {
+        return 0.0;
+    }
+    let mut at = 12usize;
+    let mut rate = 0u32;
+    while at + 8 <= bytes.len() {
+        let id = &bytes[at..at + 4];
+        let size = u32::from_le_bytes([
+            bytes[at + 4],
+            bytes[at + 5],
+            bytes[at + 6],
+            bytes[at + 7],
+        ]) as usize;
+        if id == b"fmt " && at + 16 <= bytes.len() {
+            rate = u32::from_le_bytes([
+                bytes[at + 12],
+                bytes[at + 13],
+                bytes[at + 14],
+                bytes[at + 15],
+            ]);
+        }
+        if id == b"data" {
+            let body = size.min(bytes.len().saturating_sub(at + 8));
+            if rate == 0 {
+                return 0.0;
+            }
+            return body as f64 / f64::from(rate);
+        }
+        at = at + 8 + size + (size & 1);
+    }
+    0.0
+}
+
 /// What to ask for: where, with which key, and which model.
 #[derive(Clone, Debug)]
 pub struct Settings {

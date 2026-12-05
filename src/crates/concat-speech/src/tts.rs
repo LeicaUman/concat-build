@@ -434,6 +434,10 @@ pub struct Speech {
     /// Kokoro, open, with its dictionaries read: kept between reads.
     #[cfg(feature = "kokoro")]
     kokoro: Mutex<Option<Arc<crate::kokoro::Kokoro>>>,
+    /// What the cloud speaks with, when the settings name a cloud voice. Set
+    /// by whoever holds the preferences, the way the transcriber's is: the key
+    /// is theirs to keep and this crate never writes it down.
+    cloud: Mutex<Option<crate::dashscope::Settings>>,
 }
 
 impl Default for Speech {
@@ -451,6 +455,14 @@ impl Speech {
             engine: Mutex::new(None),
             #[cfg(feature = "kokoro")]
             kokoro: Mutex::new(None),
+            cloud: Mutex::new(None),
+        }
+    }
+
+    /// Sets what the cloud speaks with, or forgets it with `None`.
+    pub fn set_cloud(&self, settings: Option<crate::dashscope::Settings>) {
+        if let Ok(mut held) = self.cloud.lock() {
+            *held = settings;
         }
     }
 
@@ -606,6 +618,60 @@ impl Speech {
         let text = request.text.trim();
         if text.is_empty() {
             return Err("nothing to say: the text is empty".into());
+        }
+
+        // The cloud is asked before anything local is looked at: its model is
+        // not downloaded, has no folder on this disk and takes a voice by
+        // name rather than by the table the families share. What comes back
+        // is a WAV, written where every other read goes. See `dashscope`.
+        if crate::dashscope::speaks(&request.model_id) {
+            let settings = self
+                .cloud
+                .lock()
+                .ok()
+                .and_then(|held| held.clone())
+                .ok_or_else(|| {
+                    "no speech service is set up - add a key in Model Service".to_owned()
+                })?;
+            let voice = crate::dashscope::CLOUD_VOICES
+                .get(request.voice.max(0) as usize)
+                .copied()
+                .unwrap_or(crate::dashscope::CLOUD_VOICES[0]);
+            let root = Path::new(&request.project);
+            if !projects::is_project(root) {
+                return Err(format!("{} is not a project folder", request.project).into());
+            }
+            let out_dir = root.join("audio");
+            std::fs::create_dir_all(&out_dir)
+                .map_err(|error| format!("could not create {}: {error}", out_dir.display()))?;
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_millis())
+                .unwrap_or(0);
+            let file = out_dir.join(format!("speech-{voice}-{stamp}.wav"));
+            progress(JobStage::Working {
+                done: 0.0,
+                next: 1.0,
+            });
+            let spoken = crate::dashscope::speak(
+                &settings.base,
+                &settings.key,
+                &settings.model,
+                voice,
+                text,
+            )?;
+            std::fs::write(&file, &spoken)
+                .map_err(|error| format!("could not write {}: {error}", file.display()))?;
+            let duration = crate::dashscope::wav_seconds(&spoken);
+            log::info!(
+                "tts: wrote {} ({duration:.2}s) in {:.1}s, read by the cloud in {voice}",
+                file.display(),
+                started.elapsed().as_secs_f32()
+            );
+            return Ok(SpeakResult {
+                path: file.to_string_lossy().into_owned(),
+                duration,
+            });
         }
         let family = family_of(&request.model_id);
         log::info!(
