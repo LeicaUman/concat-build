@@ -433,6 +433,8 @@ export component App inherits Window {
     /// The cloud rows: the address and the key as typed, and the model row.
     callback settings-asr-cloud(base: string, key: string, model: string);
     callback settings-asr-model(index: int);
+    /// The Voice page's cloud model: an index into the models switched on.
+    callback settings-tts-model(index: int);
     /// The model service's page: a platform, one model's switch, and what the
     /// two buttons ask the service for.
     callback settings-provider-chosen(index: int);
@@ -989,6 +991,7 @@ export component App inherits Window {
         asr-engine(index) => { root.settings-asr-engine(index); }
         asr-cloud(base, key, model) => { root.settings-asr-cloud(base, key, model); }
         asr-model(index) => { root.settings-asr-model(index); }
+        tts-model(index) => { root.settings-tts-model(index); }
         provider-chosen(index) => { root.settings-provider-chosen(index); }
         provider-model(id, on) => { root.settings-provider-model(id, on); }
         provider-test => { root.settings-provider-test(); }

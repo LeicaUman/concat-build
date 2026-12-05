@@ -172,6 +172,9 @@ export struct SettingsData {
     asr-key-saved: bool,
     asr-models: [string],
     asr-model-choice: int,
+    /// What the cloud speaks with, and which of them is chosen.
+    tts-models: [string],
+    tts-model-choice: int,
     /// The model service: which platform is open, whether its key is held,
     /// its address, and the speech models it offers with which are on.
     provider: int,
@@ -772,6 +775,8 @@ export component SettingsDialog inherits Sheet {
     callback asr-cloud(base: string, key: string, model: string);
     /// The model row: an index into `data.asr-models`.
     callback asr-model(index: int);
+    /// The voice row: an index into `data.tts-models`.
+    callback tts-model(index: int);
     /// The model service's page: a platform picked, its rows saved, its key
     /// tested, its models fetched, and one model switched on or off.
     callback provider-chosen(index: int);
@@ -1500,36 +1505,29 @@ export component SettingsDialog inherits Sheet {
             if root.data.tab == 2: VerticalLayout {
                 padding-top: 10px;
 
-                // Which engine reads: the cloud, where this page opens, or
-                // the models that ship in the build. The local rows are
-                // still here - this line is what draws them.
-                DialogSection {
-                    first: true;
-                    title: I18n.t("settings.asrEngine");
-                    choices: root.data.asr-engines;
-                    choice: root.data.asr-engine;
-                    chose(index) => { root.asr-engine(index); }
-                }
-
                 // What the cloud reads with: the models switched on in Model
-                // Service, and nothing else - the key and the address belong
-                // to the platform, not to this page.
-                if root.data.asr-engine == 0: DialogSection {
+                // Service, in the order that page lists them - the one that
+                // times every word first, because that is what a caption is
+                // for. The key and the address belong to that page.
+                DialogSection {
                     ruled: false;
+                    first: true;
                     title: I18n.t("settings.asrCloudTitle");
                     hint: I18n.t("settings.asrCloudHint");
                     choices: root.data.asr-models;
                     choice: root.data.asr-model-choice;
-                    open: false;
                     chose(index) => { root.asr-model(index); }
                 }
 
-                // Which model reads. The one difference a caption wants to
-                // know about is whether the words come back timed, which is
-
-                if root.data.asr-engine == 1: DialogSection {
+                // The models that ship in the build: still here, still
+                // downloadable, folded away because the cloud is what this
+                // page is for now.
+                DialogSection {
                     ruled: false;
-                    title: I18n.t("settings.models");
+                    collapsible: true;
+                    open: false;
+                    title: I18n.t("settings.asrLocal");
+                    summary: I18n.t("settings.localModels");
 
                     for model in root.transcribers: ModelRow {
                         compact: root.compact;
@@ -1573,10 +1571,27 @@ export component SettingsDialog inherits Sheet {
             if root.data.tab == 3: VerticalLayout {
                 padding-top: 10px;
 
+                // What the cloud speaks with: the models switched on in Model
+                // Service. A voice comes inside its model; cloning is the
+                // model that reads a recording instead, which is the next
+                // change and not this one.
                 DialogSection {
                     ruled: false;
                     first: true;
-                    title: I18n.t("settings.voices");
+                    title: I18n.t("settings.voicesCloud");
+                    hint: I18n.t("settings.voicesCloudHint");
+                    choices: root.data.tts-models;
+                    choice: root.data.tts-model-choice;
+                    chose(index) => { root.tts-model(index); }
+                }
+
+                // The voices that ship in the build, folded away.
+                DialogSection {
+                    ruled: false;
+                    collapsible: true;
+                    open: false;
+                    title: I18n.t("settings.voicesLocal");
+                    summary: I18n.t("settings.localModels");
 
                     for model in root.voices: ModelRow {
                         compact: root.compact;

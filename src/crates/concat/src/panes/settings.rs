@@ -81,6 +81,9 @@ pub enum SettingsMsg {
     /// The model row: an index into the models [`enabled_models`] lists for the
     /// transcriber.
     AsrModel(i32),
+    /// The Voice page's cloud model: an index into the models [`enabled_models`]
+    /// lists for it.
+    TtsModel(i32),
     /// The model service's page: which platform, the rows saved, and one model
     /// switched on or off.
     Provider(i32),
@@ -459,6 +462,15 @@ impl SettingsPane {
                     .host
                     .transcriber
                     .set_cloud(cloud_settings(&studio.prefs));
+            }
+            SettingsMsg::TtsModel(index) => {
+                let on = enabled_models(&studio.prefs, Speech::Speaks);
+                let Some((id, _, _)) = on.get(index.max(0) as usize) else {
+                    return;
+                };
+                log::info!("settings: cloud voice {id}");
+                studio.prefs.tts_model = Some((*id).to_owned());
+                studio.prefs.save(&studio.host.dirs);
             }
             SettingsMsg::Provider(index) => {
                 let chosen = if index == 1 { "custom" } else { "bailian" };
@@ -1459,6 +1471,16 @@ impl SettingsPane {
                     })
                     .collect::<Vec<_>>(),
             ))),
+            tts_models: ModelRc::from(Rc::new(VecModel::from(
+                enabled_models(&studio.prefs, Speech::Speaks)
+                    .into_iter()
+                    .map(|(_, name, _)| SharedString::from(t(name)))
+                    .collect::<Vec<_>>(),
+            ))),
+            tts_model_choice: enabled_models(&studio.prefs, Speech::Speaks)
+                .iter()
+                .position(|(id, _, _)| studio.prefs.tts_model.as_deref() == Some(*id))
+                .unwrap_or(0) as i32,
             language: self.language as i32,
             log_level: LOG_LEVELS
                 .iter()
