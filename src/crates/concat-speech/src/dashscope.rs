@@ -105,6 +105,75 @@ pub fn shape_of(model: &str) -> Shape {
     }
 }
 
+/// The speech models the service lists that this build can ask, by id.
+///
+/// `/compatible-mode/v1/models` answers with everything the account may call -
+/// a hundred and ninety-five names on the account this was written against,
+/// most of them text models. What is kept is the ones whose ids say speech,
+/// because that is all a transcriber or a voice can use: the list is the
+/// service's, the filter is this build's.
+pub fn models(base: &str, key: &str) -> Result<Vec<String>, String> {
+    let url = format!("{}/compatible-mode/v1/models", base.trim_end_matches('/'));
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout(Duration::from_secs(30))
+        .build();
+    let answer = agent
+        .get(&url)
+        .set("Authorization", &format!("Bearer {key}"))
+        .call();
+    let text = match answer {
+        Ok(response) => response.into_string().unwrap_or_default(),
+        Err(ureq::Error::Status(status, response)) => {
+            let body = response.into_string().unwrap_or_default();
+            return Err(match status {
+                401 | 403 => "the key was refused - check it in Model Service".to_owned(),
+                _ => format!("{status} {}", code_of(&body)),
+            });
+        }
+        Err(ureq::Transport(transport)) => {
+            return Err(format!("the service was unreachable: {transport}"))
+        }
+    };
+    let listed: Listed =
+        serde_json::from_str(&text).map_err(|error| format!("unreadable list: {error}"))?;
+    let mut speech: Vec<String> = listed
+        .data
+        .into_iter()
+        .map(|model| model.id)
+        .filter(|id| is_speech(id))
+        .collect();
+    speech.sort();
+    speech.dedup();
+    if speech.is_empty() {
+        return Err("the service listed no speech models".to_owned());
+    }
+    Ok(speech)
+}
+
+/// The `/models` answer: what this build reads of it.
+#[derive(Deserialize)]
+struct Listed {
+    #[serde(default)]
+    data: Vec<ListedModel>,
+}
+
+/// One model in that answer.
+#[derive(Deserialize)]
+struct ListedModel {
+    #[serde(default)]
+    id: String,
+}
+
+/// Whether `id` names something that hears or speaks: the only two things a
+/// recogniser and a voice can be.
+fn is_speech(id: &str) -> bool {
+    let id = id.to_ascii_lowercase();
+    ["asr", "tts", "speech", "paraformer", "cosyvoice"]
+        .iter()
+        .any(|word| id.contains(word))
+}
+
 /// What to ask for: where, with which key, and which model.
 #[derive(Clone, Debug)]
 pub struct Settings {

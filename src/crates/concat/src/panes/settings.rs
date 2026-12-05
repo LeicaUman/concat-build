@@ -503,7 +503,34 @@ impl SettingsPane {
                 studio.prefs.cloud_models = Some(held);
                 studio.prefs.save(&studio.host.dirs);
             }
-            SettingsMsg::ProviderTest | SettingsMsg::ProviderSync => {
+            SettingsMsg::ProviderSync => {
+                let base = studio
+                    .prefs
+                    .asr_base
+                    .clone()
+                    .unwrap_or_else(|| concat_speech::dashscope::DEFAULT_BASE.to_owned());
+                let key = studio
+                    .prefs
+                    .asr_key
+                    .as_deref()
+                    .and_then(|held| concat_host::secret::unprotect(held).ok());
+                match key {
+                    Some(key) => match concat_speech::dashscope::models(&base, &key) {
+                        Ok(list) => {
+                            log::info!("settings: {} speech models listed", list.len());
+                            studio.prefs.cloud_catalog = Some(list);
+                            studio.prefs.save(&studio.host.dirs);
+                            studio.notify(&t("settings.modelsSynced"), false);
+                        }
+                        Err(error) => {
+                            log::warn!("settings: the list was not fetched: {error}");
+                            studio.notify(&error, true);
+                        }
+                    },
+                    None => studio.notify(&t("settings.needKeyFirst"), true),
+                }
+            }
+            SettingsMsg::ProviderTest => {
                 // Nothing is asked of the service yet: the page is what this
                 // change is, and the request behind each button is the next.
                 studio.notify(&t("settings.notConnectedYet"), true);
@@ -1471,13 +1498,13 @@ impl SettingsPane {
             provider_base: studio.prefs.asr_base.clone().unwrap_or_default().into(),
             provider_key_saved: studio.prefs.asr_key.is_some(),
             provider_models: ModelRc::from(Rc::new(VecModel::from(
-                SPEECH_MODELS
-                    .iter()
-                    .map(|(_, id, name, note)| crate::ui::ProviderModel {
-                        id: SharedString::from(*id),
-                        name: SharedString::from(t(name)),
-                        note: SharedString::from(t(note)),
-                        on: model_on(&studio.prefs, id),
+                listed(&studio.prefs)
+                    .into_iter()
+                    .map(|(id, name, note)| crate::ui::ProviderModel {
+                        on: model_on(&studio.prefs, &id),
+                        id: SharedString::from(id),
+                        name: SharedString::from(name),
+                        note: SharedString::from(note),
                     })
                     .collect::<Vec<_>>(),
             ))),
@@ -1669,6 +1696,29 @@ fn enabled_models(
         .filter(|(which, id, _, _)| *which == kind && model_on(prefs, id))
         .map(|(_, id, name, note)| (*id, *name, *note))
         .collect()
+}
+
+/// The rows Model Service draws: what the service last listed, or - before it
+/// has been asked - the models this build knows, with what each is for.
+fn listed(prefs: &prefs::Preferences) -> Vec<(String, String, String)> {
+    match prefs.cloud_catalog.as_deref() {
+        Some(ids) => ids
+            .iter()
+            .map(|id| {
+                let hears = id.to_ascii_lowercase().contains("asr");
+                let name = if hears {
+                    t("settings.modelHears")
+                } else {
+                    t("settings.modelSpeaks")
+                };
+                (id.clone(), name, id.clone())
+            })
+            .collect(),
+        None => SPEECH_MODELS
+            .iter()
+            .map(|(_, id, name, note)| ((*id).to_owned(), t(name), t(note)))
+            .collect(),
+    }
 }
 
 /// What the transcriber reads in the cloud with, from the settings: the key

@@ -505,6 +505,11 @@ pub struct Preferences {
     /// page that opens has something to choose.
     #[serde(default)]
     pub cloud_models: Option<Vec<String>>,
+    /// What the service last said it offers, by id. `None` until Model
+    /// Service has been asked; the catalog the build ships fills in until
+    /// then, so the page is never empty.
+    #[serde(default)]
+    pub cloud_catalog: Option<Vec<String>>,
     /// Rebound chords, by action id: what moved off the scheme's keys,
     /// one entry per action, so a file from before the shortcuts page
     /// existed loads with nothing moved.
