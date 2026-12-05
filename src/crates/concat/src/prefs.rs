@@ -496,6 +496,15 @@ pub struct Preferences {
     /// `dashscope:qwen-audio-3.0-asr-flash`.
     #[serde(default)]
     pub asr_model: Option<String>,
+    /// The speech service the model page has open: `"custom"` for an address
+    /// of the user's own, and `None` - or any other name - for Bailian.
+    #[serde(default)]
+    pub provider: Option<String>,
+    /// The speech models this program may use, by id. `None` until one is
+    /// switched off: every model the build knows is on to begin with, so a
+    /// page that opens has something to choose.
+    #[serde(default)]
+    pub cloud_models: Option<Vec<String>>,
     /// Rebound chords, by action id: what moved off the scheme's keys,
     /// one entry per action, so a file from before the shortcuts page
     /// existed loads with nothing moved.

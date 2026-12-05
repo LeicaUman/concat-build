@@ -433,6 +433,12 @@ export component App inherits Window {
     /// The cloud rows: the address and the key as typed, and the model row.
     callback settings-asr-cloud(base: string, key: string, model: string);
     callback settings-asr-model(index: int);
+    /// The model service's page: a platform, one model's switch, and what the
+    /// two buttons ask the service for.
+    callback settings-provider-chosen(index: int);
+    callback settings-provider-model(id: string, on: bool);
+    callback settings-provider-test();
+    callback settings-provider-sync();
     callback model-activated(id: string);
     callback model-download(id: string);
     callback model-cancel(id: string);
@@ -983,6 +989,10 @@ export component App inherits Window {
         asr-engine(index) => { root.settings-asr-engine(index); }
         asr-cloud(base, key, model) => { root.settings-asr-cloud(base, key, model); }
         asr-model(index) => { root.settings-asr-model(index); }
+        provider-chosen(index) => { root.settings-provider-chosen(index); }
+        provider-model(id, on) => { root.settings-provider-model(id, on); }
+        provider-test => { root.settings-provider-test(); }
+        provider-sync => { root.settings-provider-sync(); }
         show-log => { root.settings-show-log(); }
         language-changed(index) => { root.settings-language-changed(index); }
         log-level-changed(index) => { root.settings-log-level-changed(index); }

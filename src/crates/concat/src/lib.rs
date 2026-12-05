@@ -2456,6 +2456,23 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_settings_asr_model(on_window!(|state, index: i32| {
         state.handle(Msg::Settings(SettingsMsg::AsrModel(index)));
     }));
+    // The model service's page: which platform is open, one model's switch, and
+    // the two buttons that will ask the service - which ask nothing yet.
+    app.on_settings_provider_chosen(on_window!(|state, index: i32| {
+        state.handle(Msg::Settings(SettingsMsg::Provider(index)));
+    }));
+    app.on_settings_provider_model(on_window!(|state, id: SharedString, on: bool| {
+        state.handle(Msg::Settings(SettingsMsg::ProviderModel {
+            id: id.to_string(),
+            on,
+        }));
+    }));
+    app.on_settings_provider_test(on_window!(|state| {
+        state.handle(Msg::Settings(SettingsMsg::ProviderTest));
+    }));
+    app.on_settings_provider_sync(on_window!(|state| {
+        state.handle(Msg::Settings(SettingsMsg::ProviderSync));
+    }));
     // The notice says when it has gone, which is what lets a failure stand
     // against a confirmation until it has been seen. Nothing on screen
     // changes, so nothing is published.

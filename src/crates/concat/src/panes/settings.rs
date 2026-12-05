@@ -78,8 +78,20 @@ pub enum SettingsMsg {
         /// The model's id with its scheme, or empty to keep the one in force.
         model: String,
     },
-    /// The model row: an index into [`CLOUD_MODELS`].
+    /// The model row: an index into the models [`enabled_models`] lists for the
+    /// transcriber.
     AsrModel(i32),
+    /// The model service's page: which platform, the rows saved, and one model
+    /// switched on or off.
+    Provider(i32),
+    ProviderModel {
+        /// The id a request names.
+        id: String,
+        /// Switched on: the pages below may choose it.
+        on: bool,
+    },
+    ProviderTest,
+    ProviderSync,
     /// Show this run's log in the file manager.
     ShowLog,
     LanguageChanged(i32),
@@ -436,7 +448,8 @@ impl SettingsPane {
                 studio.prefs.save(&studio.host.dirs);
             }
             SettingsMsg::AsrModel(index) => {
-                let Some((id, _)) = CLOUD_MODELS.get(index.max(0) as usize) else {
+                let on = enabled_models(&studio.prefs, Speech::Hears);
+                let Some((id, _, _)) = on.get(index.max(0) as usize) else {
                     return;
                 };
                 log::info!("settings: cloud model {id}");
@@ -446,6 +459,32 @@ impl SettingsPane {
                     .host
                     .transcriber
                     .set_cloud(cloud_settings(&studio.prefs));
+            }
+            SettingsMsg::Provider(index) => {
+                let chosen = if index == 1 { "custom" } else { "bailian" };
+                log::info!("settings: speech service {chosen}");
+                studio.prefs.provider = Some(chosen.to_owned());
+                studio.prefs.save(&studio.host.dirs);
+            }
+            SettingsMsg::ProviderModel { id, on } => {
+                // The first switch writes the whole catalog, so a model the
+                // user turned off stays off and the rest stay on.
+                let mut held = studio
+                    .prefs
+                    .cloud_models
+                    .clone()
+                    .unwrap_or_else(|| SPEECH_MODELS.iter().map(|(_, id, _, _)| (*id).to_owned()).collect());
+                held.retain(|known| known != &id);
+                if on {
+                    held.push(id.clone());
+                }
+                studio.prefs.cloud_models = Some(held);
+                studio.prefs.save(&studio.host.dirs);
+            }
+            SettingsMsg::ProviderTest | SettingsMsg::ProviderSync => {
+                // Nothing is asked of the service yet: the page is what this
+                // change is, and the request behind each button is the next.
+                studio.notify(&t("settings.notConnectedYet"), true);
             }
             SettingsMsg::AsrCloud { base, key, model } => {
                 let kept = base.trim().to_owned();
@@ -1380,18 +1419,46 @@ impl SettingsPane {
             asr_base: studio.prefs.asr_base.clone().unwrap_or_default().into(),
             asr_key_saved: studio.prefs.asr_key.is_some(),
             asr_models: ModelRc::from(Rc::new(VecModel::from(
-                CLOUD_MODELS
-                    .iter()
-                    .map(|(_, label)| SharedString::from(t(label)))
+                enabled_models(&studio.prefs, Speech::Hears)
+                    .into_iter()
+                    .map(|(_, name, _)| SharedString::from(t(name)))
                     .collect::<Vec<_>>(),
             ))),
-            asr_model_choice: CLOUD_MODELS
+            asr_model_choice: enabled_models(&studio.prefs, Speech::Hears)
                 .iter()
-                .position(|(id, _)| {
-                    studio.prefs.asr_model.as_deref().map(concat_speech::dashscope::model_of)
+                .position(|(id, _, _)| {
+                    studio
+                        .prefs
+                        .asr_model
+                        .as_deref()
+                        .map(concat_speech::dashscope::model_of)
                         == Some(*id)
                 })
                 .unwrap_or(0) as i32,
+            // The model service: which platform is open, and the models it
+            // offers with the ones this program may use.
+            provider: if studio.prefs.provider.as_deref() == Some("custom") {
+                1
+            } else {
+                0
+            },
+            providers: ModelRc::from(Rc::new(VecModel::from(vec![
+                SharedString::from(t("settings.providerBailian")),
+                SharedString::from(t("settings.providerCustom")),
+            ]))),
+            provider_base: studio.prefs.asr_base.clone().unwrap_or_default().into(),
+            provider_key_saved: studio.prefs.asr_key.is_some(),
+            provider_models: ModelRc::from(Rc::new(VecModel::from(
+                SPEECH_MODELS
+                    .iter()
+                    .map(|(_, id, name, note)| crate::ui::ProviderModel {
+                        id: SharedString::from(*id),
+                        name: SharedString::from(t(name)),
+                        note: SharedString::from(t(note)),
+                        on: model_on(&studio.prefs, id),
+                    })
+                    .collect::<Vec<_>>(),
+            ))),
             language: self.language as i32,
             log_level: LOG_LEVELS
                 .iter()
@@ -1487,6 +1554,73 @@ pub const CLOUD_MODELS: &[(&str, &str)] = &[
     ("qwen-audio-3.0-asr-flash", "settings.asrModelSpoken"),
     ("qwen3-asr-flash", "settings.asrModelPlain"),
 ];
+
+/// What a speech model does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Speech {
+    /// Hears speech: what the transcriber sends a clip to.
+    Hears,
+    /// Speaks text: what the voice page asks for a line.
+    Speaks,
+}
+
+/// The speech models this build knows how to ask, in the order the model
+/// service lists them: what each does, the id a request names, and the
+/// settings keys saying what it is and what it is good for.
+///
+/// A catalog rather than the service's own answer, for now: `/models` replies
+/// with a hundred and ninety-five names and says nothing about which of them
+/// this build can send a request to, or whether the words come back timed.
+/// Fetching that list is the next change; what it fills is this table.
+pub const SPEECH_MODELS: &[(Speech, &str, &str, &str)] = &[
+    (
+        Speech::Hears,
+        "qwen-audio-3.0-asr-flash",
+        "settings.modelSpoken",
+        "settings.modelSpokenNote",
+    ),
+    (
+        Speech::Hears,
+        "qwen3-asr-flash",
+        "settings.modelPlain",
+        "settings.modelPlainNote",
+    ),
+    (
+        Speech::Speaks,
+        "qwen-tts",
+        "settings.modelQwenTts",
+        "settings.modelQwenTtsNote",
+    ),
+    (
+        Speech::Speaks,
+        "cosyvoice-v2",
+        "settings.modelCosy",
+        "settings.modelCosyNote",
+    ),
+];
+
+/// Whether the settings let this program use `id`. Until one is switched off,
+/// every model the build knows is on: a page that opens with nothing to choose
+/// reads as broken.
+fn model_on(prefs: &prefs::Preferences, id: &str) -> bool {
+    match prefs.cloud_models.as_deref() {
+        Some(on) => on.iter().any(|held| held == id),
+        None => true,
+    }
+}
+
+/// The models of `kind` the settings have switched on, as (id, name key,
+/// note key): what a page's dropdown lists.
+fn enabled_models(
+    prefs: &prefs::Preferences,
+    kind: Speech,
+) -> Vec<(&'static str, &'static str, &'static str)> {
+    SPEECH_MODELS
+        .iter()
+        .filter(|(which, id, _, _)| *which == kind && model_on(prefs, id))
+        .map(|(_, id, name, note)| (*id, *name, *note))
+        .collect()
+}
 
 /// What the transcriber reads in the cloud with, from the settings: the key
 /// is unwrapped from what [`concat_host::secret`] wrote, and the model loses

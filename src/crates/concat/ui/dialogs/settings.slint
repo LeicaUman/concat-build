@@ -12,8 +12,21 @@ import { ColorPicker } from "../primitives/color-picker.slint";
 import { Fmt, Focus } from "../util.slint";
 import { Select } from "../primitives/select.slint";
 import { PaneScroll } from "../workspace/pane.slint";
+import { Check } from "../inspector/controls.slint";
 import { HairlineSplitter } from "../workspace/splitter.slint";
 import { Editor } from "../editor.slint";
+
+/// One speech model the service offers, and whether this program may use it.
+export struct ProviderModel {
+    /// The id a request names.
+    id: string,
+    /// What it is, in the reader's language.
+    name: string,
+    /// What it is good for, in the reader's language.
+    note: string,
+    /// Switched on: the pages below may choose it.
+    on: bool,
+}
 
 // Settings: a fixed-height sheet with a column of pages down the side. The
 // model rows keep two things apart — a downloaded model is a *choice* and so
@@ -159,6 +172,13 @@ export struct SettingsData {
     asr-key-saved: bool,
     asr-models: [string],
     asr-model-choice: int,
+    /// The model service: which platform is open, whether its key is held,
+    /// its address, and the speech models it offers with which are on.
+    provider: int,
+    providers: [string],
+    provider-base: string,
+    provider-key-saved: bool,
+    provider-models: [ProviderModel],
     /// The row listening for its keys: its action id, or "" when none
     /// is. A key pressed while this is set binds instead of dispatching,
     /// and Escape puts it back to "".
@@ -752,6 +772,17 @@ export component SettingsDialog inherits Sheet {
     callback asr-cloud(base: string, key: string, model: string);
     /// The model row: an index into `data.asr-models`.
     callback asr-model(index: int);
+    /// The model service's page: a platform picked, its rows saved, its key
+    /// tested, its models fetched, and one model switched on or off.
+    callback provider-chosen(index: int);
+    callback provider-save(base: string, key: string);
+    callback provider-test();
+    callback provider-sync();
+    callback provider-model(id: string, on: bool);
+    /// The address as typed here, until Save: writing the file on every
+    /// keystroke would be writing it ten times for one hostname.
+    property <string> provider-base-draft: root.data.provider-base;
+    property <string> provider-key-draft;
 
     /// The cloud rows as typed here. The key starts empty every time the sheet
     /// opens: what the file holds is the encrypted one, and handing that back
@@ -787,6 +818,9 @@ export component SettingsDialog inherits Sheet {
         {label: I18n.t("settings.general"), glyph: Glyph.settings, page: 0},
         {label: I18n.t("settings.appearance"), glyph: Glyph.sun, page: 1},
         {label: I18n.t("settings.shortcuts"), glyph: Glyph.keyboard, page: 7},
+        // The speech service, as a platform with a key and the models it
+        // offers: the two pages below it then choose from what is on.
+        {label: I18n.t("settings.providers"), glyph: Glyph.link, page: 8},
         {label: I18n.t("common.transcriber"), glyph: Glyph.waveform, page: 2},
         {label: I18n.t("common.speech"), glyph: Glyph.music, page: 3},
         {label: I18n.t("settings.automation"), glyph: Glyph.lock, page: 4},
@@ -1346,6 +1380,123 @@ export component SettingsDialog inherits Sheet {
 
             }
 
+            // The speech service: the platforms this build knows, the key and
+            // address one is reached with, and the models it offers - which is
+            // the list the two pages below choose from.
+            if root.data.tab == 8: VerticalLayout {
+                padding-top: 10px;
+
+                DialogSection {
+                    first: true;
+                    title: I18n.t("settings.providers");
+                    hint: I18n.t("settings.providersHint");
+                    choices: root.data.providers;
+                    choice: root.data.provider;
+                    chose(index) => { root.provider-chosen(index); }
+                }
+
+                DialogSection {
+                    ruled: false;
+                    title: I18n.t("settings.apiKey");
+
+                    Rectangle {
+                        min-height: 28px;
+                        max-height: 28px;
+
+                        HorizontalLayout {
+                            spacing: 6px;
+
+                            Field {
+                                value: root.provider-key-draft;
+                                placeholder: root.data.provider-key-saved
+                                    ? I18n.t("settings.asrKeySaved")
+                                    : "sk-…";
+                                technical: true;
+                                secret: true;
+                                edited(text) => { root.provider-key-draft = text; }
+                            }
+
+                            Button {
+                                glyph: Glyph.check;
+                                label: I18n.t("settings.asrSave");
+                                clicked => {
+                                    root.provider-save(root.provider-base-draft, root.provider-key-draft);
+                                    root.provider-key-draft = "";
+                                }
+                            }
+
+                            Button {
+                                glyph: Glyph.link;
+                                label: I18n.t("settings.testConnection");
+                                clicked => { root.provider-test(); }
+                            }
+                        }
+                    }
+
+                    Field {
+                        value: root.data.provider-base;
+                        placeholder: "https://dashscope.aliyuncs.com";
+                        technical: true;
+                        edited(text) => { root.provider-base-draft = text; }
+                    }
+                }
+
+                DialogSection {
+                    ruled: false;
+                    title: I18n.t("settings.models");
+                    hint: I18n.t("settings.modelsHint");
+
+                    // What is fetched is the service's to say; the button asks,
+                    // and the rows below hold what came back. A model switched
+                    // on here is what the pages below can pick.
+                    HorizontalLayout {
+                        spacing: 6px;
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: I18n.t("settings.modelsSwitchedOn");
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                            vertical-alignment: center;
+                        }
+
+                        Button {
+                            glyph: Glyph.reset;
+                            label: I18n.t("settings.syncModels");
+                            clicked => { root.provider-sync(); }
+                        }
+                    }
+
+                    for model in root.data.provider-models: Rectangle {
+                        min-height: 30px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+
+                            Check {
+                                checked: model.on;
+                                toggled(checked) => { root.provider-model(model.id, checked); }
+                            }
+
+                            Text {
+                                text: model.name;
+                                color: Theme.fg-muted;
+                                font-size: Theme.fs;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: model.note;
+                                color: Theme.fg-muted;
+                                font-size: Theme.fs-sm;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                    }
+                }
+            }
+
             if root.data.tab == 2: VerticalLayout {
                 padding-top: 10px;
 
@@ -1360,65 +1511,21 @@ export component SettingsDialog inherits Sheet {
                     chose(index) => { root.asr-engine(index); }
                 }
 
-                // The cloud reads through Bailian's recogniser, which has no
-                // key on this page yet: what it will ask for, and what is
-                // still to come, rather than downloads it will not use.
+                // What the cloud reads with: the models switched on in Model
+                // Service, and nothing else - the key and the address belong
+                // to the platform, not to this page.
                 if root.data.asr-engine == 0: DialogSection {
                     ruled: false;
                     title: I18n.t("settings.asrCloudTitle");
                     hint: I18n.t("settings.asrCloudHint");
-
-                    // Where requests go: the region's own host, or a proxy's.
-                    Field {
-                        value: root.data.asr-base;
-                        placeholder: "https://dashscope.aliyuncs.com";
-                        technical: true;
-                        edited(text) => { root.asr-base-draft = text; }
-                    }
-
-                    // The key, drawn as dots: the sheet is open on screens
-                    // other people look at, and a key is what bills its owner.
-                    Rectangle {
-                        min-height: 28px;
-                        max-height: 28px;
-
-                        HorizontalLayout {
-                            spacing: 6px;
-
-                            Field {
-                                value: root.asr-key-draft;
-                                placeholder: root.data.asr-key-saved
-                                    ? I18n.t("settings.asrKeySaved")
-                                    : I18n.t("settings.asrKeyPlaceholder");
-                                technical: true;
-                                secret: true;
-                                edited(text) => { root.asr-key-draft = text; }
-                            }
-
-                            Button {
-                                glyph: Glyph.check;
-                                label: I18n.t("settings.asrSave");
-                                clicked => {
-                                    root.asr-cloud(root.asr-base-draft, root.asr-key-draft, "");
-                                    root.asr-key-draft = "";
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Which model reads. The one difference a caption wants to
-                // know about is whether the words come back timed, which is
-                // what the two rows say - not the service's hundred and
-                // ninety-five.
-                if root.data.asr-engine == 0: DialogSection {
-                    ruled: false;
-                    title: I18n.t("settings.asrModel");
                     choices: root.data.asr-models;
                     choice: root.data.asr-model-choice;
                     open: false;
                     chose(index) => { root.asr-model(index); }
                 }
+
+                // Which model reads. The one difference a caption wants to
+                // know about is whether the words come back timed, which is
 
                 if root.data.asr-engine == 1: DialogSection {
                     ruled: false;
