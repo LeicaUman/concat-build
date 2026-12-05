@@ -483,6 +483,19 @@ pub struct Preferences {
     /// old file pointing at something else.
     #[serde(default)]
     pub asr_engine: Option<String>,
+    /// The speech service's address, when it is not Bailian's own: a proxy,
+    /// or the Singapore and American regions' hosts, whose keys are not the
+    /// Beijing one's.
+    #[serde(default)]
+    pub asr_base: Option<String>,
+    /// The key as [`concat_host::secret`] left it - base64 of bytes only this
+    /// user can open - and never the key itself. Absent until one is entered.
+    #[serde(default)]
+    pub asr_key: Option<String>,
+    /// The model the cloud reads with, carrying its scheme:
+    /// `dashscope:qwen-audio-3.0-asr-flash`.
+    #[serde(default)]
+    pub asr_model: Option<String>,
     /// Rebound chords, by action id: what moved off the scheme's keys,
     /// one entry per action, so a file from before the shortcuts page
     /// existed loads with nothing moved.

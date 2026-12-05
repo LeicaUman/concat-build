@@ -66,6 +66,18 @@ pub enum SettingsMsg {
     /// draws them, so a page that reads in the cloud is not a page full of
     /// downloads it will never use.
     AsrEngine(i32),
+    /// The Transcriber page's cloud rows, accepted together: the address, the
+    /// key as the page has it (empty clears it), and the model with its
+    /// scheme. The key is encrypted before it is written, and the page never
+    /// sees it again.
+    AsrCloud {
+        /// Origin and path prefix, or empty for the shipped one.
+        base: String,
+        /// The key in the clear, as typed; empty forgets the one held.
+        key: String,
+        /// The model's id, carrying its scheme.
+        model: String,
+    },
     /// Show this run's log in the file manager.
     ShowLog,
     LanguageChanged(i32),
@@ -347,6 +359,12 @@ impl SettingsPane {
                 self.download_source = Self::download_source(studio).0;
                 self.download_base = studio.prefs.download_base.clone().unwrap_or_default();
                 Self::apply_download_source(studio);
+                // The cloud's key, when the settings name a cloud model: the
+                // transcriber reads with it until the page changes it.
+                studio
+                    .host
+                    .transcriber
+                    .set_cloud(cloud_settings(&studio.prefs));
                 self.apply_server(studio);
                 self.refresh(studio);
             }
@@ -414,6 +432,31 @@ impl SettingsPane {
                 log::info!("settings: Transcriber engine {chosen}");
                 studio.prefs.asr_engine = Some(chosen.to_owned());
                 studio.prefs.save(&studio.host.dirs);
+            }
+            SettingsMsg::AsrCloud { base, key, model } => {
+                let kept = base.trim().to_owned();
+                let chosen = model.trim().to_owned();
+                studio.prefs.asr_base = (!kept.is_empty()).then_some(kept);
+                studio.prefs.asr_model = (!chosen.is_empty()).then_some(chosen);
+                let typed = key.trim();
+                let stored = if typed.is_empty() {
+                    None
+                } else {
+                    // At rest, never in the clear: see concat_host::secret.
+                    match concat_host::secret::protect(typed) {
+                        Ok(at_rest) => Some(at_rest),
+                        Err(error) => {
+                            log::warn!("settings: the key was not kept: {error}");
+                            None
+                        }
+                    }
+                };
+                studio.prefs.asr_key = stored;
+                studio.prefs.save(&studio.host.dirs);
+                studio
+                    .host
+                    .transcriber
+                    .set_cloud(cloud_settings(&studio.prefs));
             }
             SettingsMsg::ShowLog => {
                 // The file this run is writing, when there is one, so the
@@ -1392,6 +1435,36 @@ impl SettingsPane {
 }
 
 /// Why the Install button is off, in words.
+/// What the transcriber reads in the cloud with, from the settings: the key
+/// is unwrapped from what [`concat_host::secret`] wrote, and the model loses
+/// its scheme because the request names the model alone.
+///
+/// `None` when no key has been entered, when the key cannot be read on this
+/// account (it was another account's), or when the chosen model is not one the
+/// cloud reads - in which case the local rows do the work, as they always did.
+fn cloud_settings(prefs: &prefs::Preferences) -> Option<concat_speech::dashscope::Settings> {
+    let model = prefs.asr_model.as_deref()?;
+    if !concat_speech::dashscope::reads(model) {
+        return None;
+    }
+    let key = concat_host::secret::unprotect(prefs.asr_key.as_deref()?).ok()?;
+    if key.trim().is_empty() {
+        return None;
+    }
+    let base = prefs
+        .asr_base
+        .as_deref()
+        .map(str::trim)
+        .filter(|base| !base.is_empty())
+        .unwrap_or(concat_speech::dashscope::DEFAULT_BASE)
+        .to_owned();
+    Some(concat_speech::dashscope::Settings {
+        base,
+        key,
+        model: concat_speech::dashscope::model_of(model).to_owned(),
+    })
+}
+
 fn fixed_note(why: Fixed) -> String {
     match why {
         Fixed::Flatpak => t("settings.fromFlatpak"),
