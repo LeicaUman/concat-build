@@ -67,17 +67,19 @@ pub enum SettingsMsg {
     /// downloads it will never use.
     AsrEngine(i32),
     /// The Transcriber page's cloud rows, accepted together: the address, the
-    /// key as the page has it (empty clears it), and the model with its
-    /// scheme. The key is encrypted before it is written, and the page never
-    /// sees it again.
+    /// key as the page has it (empty forgets the one held), and the model with
+    /// its scheme - empty keeps whichever is chosen. The key is encrypted
+    /// before it is written, and the page never sees it again.
     AsrCloud {
         /// Origin and path prefix, or empty for the shipped one.
         base: String,
         /// The key in the clear, as typed; empty forgets the one held.
         key: String,
-        /// The model's id, carrying its scheme.
+        /// The model's id with its scheme, or empty to keep the one in force.
         model: String,
     },
+    /// The model row: an index into [`CLOUD_MODELS`].
+    AsrModel(i32),
     /// Show this run's log in the file manager.
     ShowLog,
     LanguageChanged(i32),
@@ -433,11 +435,32 @@ impl SettingsPane {
                 studio.prefs.asr_engine = Some(chosen.to_owned());
                 studio.prefs.save(&studio.host.dirs);
             }
+            SettingsMsg::AsrModel(index) => {
+                let Some((id, _)) = CLOUD_MODELS.get(index.max(0) as usize) else {
+                    return;
+                };
+                log::info!("settings: cloud model {id}");
+                studio.prefs.asr_model = Some(format!("{}{id}", concat_speech::dashscope::SCHEME));
+                studio.prefs.save(&studio.host.dirs);
+                studio
+                    .host
+                    .transcriber
+                    .set_cloud(cloud_settings(&studio.prefs));
+            }
             SettingsMsg::AsrCloud { base, key, model } => {
                 let kept = base.trim().to_owned();
-                let chosen = model.trim().to_owned();
                 studio.prefs.asr_base = (!kept.is_empty()).then_some(kept);
-                studio.prefs.asr_model = (!chosen.is_empty()).then_some(chosen);
+                let chosen = model.trim().to_owned();
+                if !chosen.is_empty() {
+                    studio.prefs.asr_model = Some(chosen);
+                } else if studio.prefs.asr_model.is_none() {
+                    // The page's own default, so a key alone is enough.
+                    studio.prefs.asr_model = Some(format!(
+                        "{}{}",
+                        concat_speech::dashscope::SCHEME,
+                        concat_speech::dashscope::DEFAULT_MODEL
+                    ));
+                }
                 let typed = key.trim();
                 let stored = if typed.is_empty() {
                     None
@@ -1352,6 +1375,23 @@ impl SettingsPane {
                 SharedString::from(t("settings.asrCloud")),
                 SharedString::from(t("settings.asrLocal")),
             ]))),
+            // What the cloud section shows: where requests go, whether a key
+            // is already held, and the models this build knows how to ask.
+            asr_base: studio.prefs.asr_base.clone().unwrap_or_default().into(),
+            asr_key_saved: studio.prefs.asr_key.is_some(),
+            asr_models: ModelRc::from(Rc::new(VecModel::from(
+                CLOUD_MODELS
+                    .iter()
+                    .map(|(_, label)| SharedString::from(t(label)))
+                    .collect::<Vec<_>>(),
+            ))),
+            asr_model_choice: CLOUD_MODELS
+                .iter()
+                .position(|(id, _)| {
+                    studio.prefs.asr_model.as_deref().map(concat_speech::dashscope::model_of)
+                        == Some(*id)
+                })
+                .unwrap_or(0) as i32,
             language: self.language as i32,
             log_level: LOG_LEVELS
                 .iter()
@@ -1435,6 +1475,19 @@ impl SettingsPane {
 }
 
 /// Why the Install button is off, in words.
+/// The models the cloud section offers, in the order it lists them: the id a
+/// request names, and the settings key saying what that model is good for.
+///
+/// Two, not the service's hundred and ninety-five: the difference that matters
+/// to someone captioning a clip is whether the words come back timed, and only
+/// one of these two does that. A model chosen elsewhere in the service is not
+/// listed here until this build knows how to ask it - see
+/// [`concat_speech::dashscope::Shape`].
+pub const CLOUD_MODELS: &[(&str, &str)] = &[
+    ("qwen-audio-3.0-asr-flash", "settings.asrModelSpoken"),
+    ("qwen3-asr-flash", "settings.asrModelPlain"),
+];
+
 /// What the transcriber reads in the cloud with, from the settings: the key
 /// is unwrapped from what [`concat_host::secret`] wrote, and the model loses
 /// its scheme because the request names the model alone.

@@ -2443,6 +2443,19 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_settings_asr_engine(on_window!(|state, index: i32| {
         state.handle(Msg::Settings(SettingsMsg::AsrEngine(index)));
     }));
+    // The cloud's address and key, and which model reads. The key reaches
+    // this closure in the clear and leaves it encrypted: nothing writes it
+    // down as it was typed.
+    app.on_settings_asr_cloud(on_window!(|state, base: SharedString, key: SharedString, model: SharedString| {
+        state.handle(Msg::Settings(SettingsMsg::AsrCloud {
+            base: base.to_string(),
+            key: key.to_string(),
+            model: model.to_string(),
+        }));
+    }));
+    app.on_settings_asr_model(on_window!(|state, index: i32| {
+        state.handle(Msg::Settings(SettingsMsg::AsrModel(index)));
+    }));
     // The notice says when it has gone, which is what lets a failure stand
     // against a confirmation until it has been seen. Nothing on screen
     // changes, so nothing is published.

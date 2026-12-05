@@ -430,6 +430,9 @@ export component App inherits Window {
     callback settings-shortcut-preset(index: int);
     /// The Transcriber page's engine: the cloud, or the local models.
     callback settings-asr-engine(index: int);
+    /// The cloud rows: the address and the key as typed, and the model row.
+    callback settings-asr-cloud(base: string, key: string, model: string);
+    callback settings-asr-model(index: int);
     callback model-activated(id: string);
     callback model-download(id: string);
     callback model-cancel(id: string);
@@ -978,6 +981,8 @@ export component App inherits Window {
         shortcut-reset-all => { root.settings-shortcut-reset-all(); }
         shortcut-preset(index) => { root.settings-shortcut-preset(index); }
         asr-engine(index) => { root.settings-asr-engine(index); }
+        asr-cloud(base, key, model) => { root.settings-asr-cloud(base, key, model); }
+        asr-model(index) => { root.settings-asr-model(index); }
         show-log => { root.settings-show-log(); }
         language-changed(index) => { root.settings-language-changed(index); }
         log-level-changed(index) => { root.settings-log-level-changed(index); }

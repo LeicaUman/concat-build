@@ -154,6 +154,11 @@ export struct SettingsData {
     /// models that ship in the build.
     asr-engine: int,
     asr-engines: [string],
+    /// The models the cloud reads with, an index into `asr-models`.
+    asr-base: string,
+    asr-key-saved: bool,
+    asr-models: [string],
+    asr-model-choice: int,
     /// The row listening for its keys: its action id, or "" when none
     /// is. A key pressed while this is set binds instead of dispatching,
     /// and Escape puts it back to "".
@@ -742,6 +747,17 @@ export component SettingsDialog inherits Sheet {
     callback shortcut-preset(index: int);
     /// The Transcriber page's engine: an index into `data.asr-engines`.
     callback asr-engine(index: int);
+    /// The cloud rows accepted: the address and the key as typed. The model
+    /// is chosen on its own row, so this passes "" for it.
+    callback asr-cloud(base: string, key: string, model: string);
+    /// The model row: an index into `data.asr-models`.
+    callback asr-model(index: int);
+
+    /// The cloud rows as typed here. The key starts empty every time the sheet
+    /// opens: what the file holds is the encrypted one, and handing that back
+    /// to a field would be handing back something nobody can read.
+    property <string> asr-base-draft: root.data.asr-base;
+    property <string> asr-key-draft;
     /// Focus handed back to the window's own scope, where the keymap
     /// listens: the capture field gives it up when its key has been
     /// heard, and the window answers with its own `keys.focus()`.
@@ -1350,18 +1366,58 @@ export component SettingsDialog inherits Sheet {
                 if root.data.asr-engine == 0: DialogSection {
                     ruled: false;
                     title: I18n.t("settings.asrCloudTitle");
+                    hint: I18n.t("settings.asrCloudHint");
 
-                    Text {
-                        text: I18n.t("settings.asrModel") + ": qwen-audio-3.0-asr-flash";
-                        font-family: Theme.font-technical;
-                        font-size: Theme.fs-sm;
+                    // Where requests go: the region's own host, or a proxy's.
+                    Field {
+                        value: root.data.asr-base;
+                        placeholder: "https://dashscope.aliyuncs.com";
+                        technical: true;
+                        edited(text) => { root.asr-base-draft = text; }
                     }
 
-                    Text {
-                        text: I18n.t("settings.asrCloudComing");
-                        color: Theme.fg-muted;
-                        font-size: Theme.fs-sm;
+                    // The key, drawn as dots: the sheet is open on screens
+                    // other people look at, and a key is what bills its owner.
+                    Rectangle {
+                        min-height: 28px;
+                        max-height: 28px;
+
+                        HorizontalLayout {
+                            spacing: 6px;
+
+                            Field {
+                                value: root.asr-key-draft;
+                                placeholder: root.data.asr-key-saved
+                                    ? I18n.t("settings.asrKeySaved")
+                                    : I18n.t("settings.asrKeyPlaceholder");
+                                technical: true;
+                                secret: true;
+                                edited(text) => { root.asr-key-draft = text; }
+                            }
+
+                            Button {
+                                glyph: Glyph.check;
+                                label: I18n.t("settings.asrSave");
+                                clicked => {
+                                    root.asr-cloud(root.asr-base-draft, root.asr-key-draft, "");
+                                    root.asr-key-draft = "";
+                                }
+                            }
+                        }
                     }
+                }
+
+                // Which model reads. The one difference a caption wants to
+                // know about is whether the words come back timed, which is
+                // what the two rows say - not the service's hundred and
+                // ninety-five.
+                if root.data.asr-engine == 0: DialogSection {
+                    ruled: false;
+                    title: I18n.t("settings.asrModel");
+                    choices: root.data.asr-models;
+                    choice: root.data.asr-model-choice;
+                    open: false;
+                    chose(index) => { root.asr-model(index); }
                 }
 
                 if root.data.asr-engine == 1: DialogSection {
