@@ -1663,17 +1663,9 @@ pub const SPEECH_MODELS: &[(Speech, &str, &str, &str)] = &[
     ),
 ];
 
-/// The voices `qwen3-tts-flash` reads in, as the service names them. Every one
-/// was asked to speak before it was written here: a name the service refuses
-/// would be a row that fails when it is used, which is worse than a shorter
-/// list.
-///
-/// Cloning is not here on purpose: its synthesis is not on this API (the three
-/// HTTP paths answer `url error`), and a feature that needs a WebSocket to say
-/// a sentence is not worth the connection for what a stock voice already does.
-pub const CLOUD_VOICES: &[&str] = &[
-    "Cherry", "Serena", "Ethan", "Chelsie", "Dylan", "Jada", "Sunny", "Nofish", "Neil",
-];
+/// The voices the cloud speaks in, listed where the engine that names them
+/// lives; see [`concat_speech::dashscope::CLOUD_VOICES`].
+pub use concat_speech::dashscope::CLOUD_VOICES;
 
 /// Whether the settings let this program use `id`. Until one is switched off,
 /// every model the build knows is on: a page that opens with nothing to choose

@@ -174,6 +174,18 @@ fn is_speech(id: &str) -> bool {
         .any(|word| id.contains(word))
 }
 
+/// The voices `qwen3-tts-flash` reads in, as the service names them. Every one
+/// was asked to speak before it was written here: a name the service refuses
+/// would be a row that fails when it is used, which is worse than a shorter
+/// list.
+///
+/// Cloning is not here on purpose: its synthesis is not on this API (three HTTP
+/// paths answer `url error`), and a feature that needs a WebSocket to say a
+/// sentence is not worth the connection for what a stock voice already does.
+pub const CLOUD_VOICES: &[&str] = &[
+    "Cherry", "Serena", "Ethan", "Chelsie", "Dylan", "Jada", "Sunny", "Nofish", "Neil",
+];
+
 /// Whether `id` names a voice the cloud speaks in.
 pub fn speaks(id: &str) -> bool {
     id.starts_with(SCHEME)
