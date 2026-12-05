@@ -64,7 +64,7 @@ pub const CHUNK: f64 = 240.0;
 /// The rate the audio is sent at: what [`crate::transcribe::read_16k`] decodes
 /// to, and what the service reads at 1x. Sending it larger would be bytes
 /// spent on nothing.
-const RATE: u32 = 16_000;
+pub const RATE: u32 = 16_000;
 
 /// Whether `id` names a model the cloud reads.
 pub fn reads(id: &str) -> bool {
