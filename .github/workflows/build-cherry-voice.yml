@@ -1,0 +1,28 @@
+name: Build Cherry Voice
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: LeicaUman/cherry-studio
+          ref: local/2026-12-08-cloud-voice
+          fetch-depth: 1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.21.0
+      - uses: pnpm/action-setup@v5
+      - run: pnpm install
+      - run: pnpm build:win:x64
+        env:
+          ELECTRON_BUILDER_7Z_FILTER: BCJ
+          NODE_OPTIONS: --max-old-space-size=8192
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cherry-voice
+          if-no-files-found: error
+          path: |
+            dist/*-win-x64-portable.exe
+            dist/*-win-x64-setup.exe
