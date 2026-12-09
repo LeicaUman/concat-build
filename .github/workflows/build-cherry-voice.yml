@@ -21,8 +21,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
       - uses: actions/upload-artifact@v4
         with:
-          name: cherry-voice
+          name: cherry-voice-portable
           if-no-files-found: error
-          path: |
-            dist/*-win-x64-portable.exe
-            dist/*-win-x64-setup.exe
+          compression-level: 0
+          path: dist/*-win-x64-portable.exe
