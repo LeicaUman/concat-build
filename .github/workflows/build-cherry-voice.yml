@@ -8,7 +8,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: LeicaUman/cherry-studio
-          ref: local/2026-12-08-cloud-voice
+          ref: local/2026-12-11-edge-only
           fetch-depth: 1
       - uses: actions/setup-node@v7
         with:
