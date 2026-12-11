@@ -19,9 +19,12 @@ jobs:
         env:
           ELECTRON_BUILDER_7Z_FILTER: BCJ
           NODE_OPTIONS: --max-old-space-size=8192
+      - name: 列出 dist 产物（便于排错）
+        if: always()
+        run: Get-ChildItem dist -Filter *.exe | Select-Object Name, Length | Format-Table -AutoSize
       - uses: actions/upload-artifact@v4
         with:
-          name: cherry-voice-portable
+          name: cherry-voice-installer
           if-no-files-found: error
           compression-level: 0
-          path: dist/*-win-x64-portable.exe
+          path: dist/*-setup.exe
