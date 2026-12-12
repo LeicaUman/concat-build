@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24.21.0
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
       - run: pnpm install
       - run: pnpm build:win:x64
         env:
@@ -22,7 +22,7 @@ jobs:
       - name: 列出 dist 产物（便于排错）
         if: always()
         run: Get-ChildItem dist -Filter *.exe | Select-Object Name, Length | Format-Table -AutoSize
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cherry-voice-installer
           if-no-files-found: error
